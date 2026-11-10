@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Avatar, Button, ErrorBanner, Field, PageHeader } from '../components/ui'
 import { errorMessage, fmtDate } from '../lib/format'
-import { supabase } from '../lib/supabase'
+import { callFunction } from '../lib/functions'
 
 type Role = 'admin' | 'member'
 interface TeamUser {
@@ -13,18 +13,7 @@ interface TeamUser {
   is_me: boolean
 }
 
-/** Calls the admin-users Edge Function, surfacing its error message. */
-async function adminUsers<T = { ok: true }>(body: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabase.functions.invoke('admin-users', { body })
-  if (error) {
-    const detail = await (error as { context?: Response }).context?.json?.().catch(() => null)
-    if (detail?.error) throw new Error(detail.error)
-    if (/Failed to send|FunctionsFetchError|not found/i.test(String(error.message)))
-      throw new Error('The admin-users function isn’t set up in Supabase yet — see the README (Team & users).')
-    throw error
-  }
-  return data as T
-}
+const adminUsers = <T = { ok: true },>(body: Record<string, unknown>) => callFunction<T>('admin-users', body)
 
 const ROLE_HELP: Record<Role, string> = {
   admin: 'Everything, including settings, recurring invoices, customers and users',
