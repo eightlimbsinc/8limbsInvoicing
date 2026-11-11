@@ -1,11 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { EmailInvoiceDialog } from '../components/EmailInvoiceDialog'
 import { InvoiceDocument } from '../components/InvoiceDocument'
 import { Button, EmptyState, ErrorBanner, PageHeader, StatusBadge } from '../components/ui'
-import { displayStatus, invoiceTotals, todayISO } from '../lib/calc'
-import { errorMessage, fmtDate, fmtMoney, shareUrl } from '../lib/format'
+import { displayStatus, todayISO } from '../lib/calc'
+import { errorMessage, shareUrl } from '../lib/format'
 import { invoiceTitle } from '../lib/db'
 import { navigate } from '../lib/router'
 import { useInvoicing } from '../lib/store'
+import { supabase } from '../lib/supabase'
 import type { InvoiceStatus } from '../lib/types'
 
 export function InvoiceView({ id }: { id: string }) {
@@ -20,11 +22,14 @@ export function InvoiceView({ id }: { id: string }) {
   const applyDefaultsToInvoice = useInvoicing((s) => s.applyDefaultsToInvoice)
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
+  const [emailing, setEmailing] = useState(false)
+  const [notice, setNotice] = useState('')
+  const emails = useEmailHistory(id, notice)
+  useDocumentTitle(invoice?.number)
 
   if (!invoice) return <EmptyState title="Invoice not found" />
 
   const status = displayStatus(invoice)
-  const total = invoiceTotals(invoice).total
   const shared = invoice.status === 'sent' || invoice.status === 'paid'
 
   const run = (fn: () => Promise<unknown>) => () => {
@@ -32,15 +37,6 @@ export function InvoiceView({ id }: { id: string }) {
     fn().catch((e) => setError(errorMessage(e)))
   }
   const setStatus = (s: InvoiceStatus) => run(() => setInvoiceStatus(invoice.id, s))
-
-  const mailto = client?.email
-    ? `mailto:${encodeURIComponent(client.email)}?subject=${encodeURIComponent(
-        `Invoice ${invoice.number}${settings.businessName ? ` from ${settings.businessName}` : ''}`,
-      )}&body=${encodeURIComponent(
-        `Hi ${client.name},\n\nPlease find invoice ${invoice.number} for ${fmtMoney(total, invoice.currency)}, due ${fmtDate(invoice.dueDate)}.\n\n` +
-          `View and pay online: ${shareUrl(invoice.shareToken)}\n\nThank you,\n${settings.businessName}`,
-      )}`
-    : undefined
 
   const copyLink = run(async () => {
     await navigator.clipboard.writeText(shareUrl(invoice.shareToken))
@@ -108,11 +104,7 @@ export function InvoiceView({ id }: { id: string }) {
             {invoice.status === 'paid' && <Button onClick={setStatus('sent')}>Mark unpaid</Button>}
             {invoice.status === 'void' && <Button onClick={setStatus('draft')}>Restore as draft</Button>}
             {shared && <Button onClick={copyLink}>{copied ? 'Link copied ✓' : 'Copy client link'}</Button>}
-            {shared && mailto && (
-              <a className="btn btn-secondary no-underline" href={mailto}>
-                Email
-              </a>
-            )}
+            {invoice.status !== 'void' && <Button onClick={() => setEmailing(true)}>Email invoice</Button>}
             <Button onClick={() => window.print()}>Download PDF</Button>
             {invoice.status !== 'void' && <Button onClick={() => navigate(`/invoices/${invoice.id}/edit`)}>Edit</Button>}
             <Button onClick={duplicate}>Duplicate</Button>
@@ -131,6 +123,18 @@ export function InvoiceView({ id }: { id: string }) {
         }
       />
       <ErrorBanner error={error} />
+      {notice && <div className="no-print mb-4 rounded-md bg-emerald-50 text-emerald-800 text-sm px-3 py-2 ring-1 ring-emerald-200">{notice}</div>}
+      {emailing && (
+        <EmailInvoiceDialog
+          invoice={invoice}
+          client={client}
+          onClose={() => setEmailing(false)}
+          onSent={(to) => {
+            setEmailing(false)
+            setNotice(`Emailed ${invoice.number} to ${to}.`)
+          }}
+        />
+      )}
       {invoice.status === 'draft' && (
         <p className="no-print -mt-2 mb-4 text-sm text-slate-500">Drafts can't be opened from the client link — mark it as sent first.</p>
       )}
@@ -170,8 +174,62 @@ export function InvoiceView({ id }: { id: string }) {
               {invoice.status === 'void' ? 'Voided invoices have no client link.' : 'The online version and client link become available once you mark this invoice as sent.'}
             </p>
           )}
+          {emails.length > 0 && (
+            <div className="text-sm">
+              <div className="field-label">Emails sent</div>
+              <ul className="m-0 pl-0 list-none flex flex-col gap-1 text-slate-600">
+                {emails.map((e) => (
+                  <li key={e.id}>
+                    {fmtDateTime(e.created_at)} — to {e.sent_to}
+                    {e.cc && `, cc ${e.cc}`}
+                    {e.sent_by_email && <span className="text-slate-400"> · by {e.sent_by_email}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
         </div>
       </div>
     </>
   )
+}
+
+/** The browser names a saved PDF after the page title, so this makes it "INV-000160.pdf". */
+function useDocumentTitle(title: string | undefined) {
+  useEffect(() => {
+    if (!title) return
+    const previous = document.title
+    document.title = title
+    return () => {
+      document.title = previous
+    }
+  }, [title])
+}
+
+interface SentEmail {
+  id: string
+  sent_to: string
+  cc: string
+  sent_by_email: string
+  created_at: string
+}
+
+const fmtDateTime = (iso: string) => new Date(iso).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+/** Emails sent for this invoice, newest first; reloads when `refreshKey` changes. Empty until the migration has run. */
+function useEmailHistory(invoiceId: string, refreshKey: string): SentEmail[] {
+  const [emails, setEmails] = useState<SentEmail[]>([])
+  useEffect(() => {
+    let alive = true
+    supabase
+      .from('invoice_emails')
+      .select('id, sent_to, cc, sent_by_email, created_at')
+      .eq('invoice_id', invoiceId)
+      .order('created_at', { ascending: false })
+      .then(({ data }) => alive && setEmails((data as SentEmail[] | null) ?? []))
+    return () => {
+      alive = false
+    }
+  }, [invoiceId, refreshKey])
+  return emails
 }

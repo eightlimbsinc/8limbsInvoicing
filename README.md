@@ -22,6 +22,11 @@ button and PDF download. Data lives in a Supabase (Postgres) database.
 - **Client link** — every sent invoice has a private link
   (`…/#/i/<token>`) that shows the invoice without signing in, with the pay
   button and "Click here to download pdf". Drafts are never shown.
+- **Email invoices** — "Email invoice" on any invoice sends it from the app
+  (To, CC, subject and message are editable) with the amount, dates and a
+  "View & pay invoice" button. Replies go to the business email in Settings;
+  a draft becomes Sent; each invoice lists the emails sent. Needs the
+  **Emailing invoices** setup below.
 - **Terms & notes template** — one paragraph per line, `**bold**`, and
   placeholders: `{invoice_number}` `{due_date}` `{issue_date}` `{amount_due}`
   `{client_name}` `{terms}` (e.g. "Net 30") `{terms_days}`.
@@ -97,6 +102,28 @@ One-time setup:
    service-role key, which never reaches the browser.
 3. Keep **Allow new users to sign up** off in Supabase Auth settings.
 
+## Emailing invoices
+
+Emails go out through [Resend](https://resend.com) (free for up to 3,000
+emails a month) from your own domain. One-time setup:
+
+1. **Create a Resend account**, then **Domains → Add domain** →
+   `8limbsinc.net`. Add the DNS records it shows at your domain host and click
+   **Verify** (usually minutes, up to a few hours).
+2. **API Keys → Create API key** with *Sending access*; copy it.
+3. In Supabase **Edge Functions → Secrets**, add:
+   - `RESEND_API_KEY` = the key from step 2
+   - `EMAIL_FROM` = `8 Limbs Inc. <invoices@8limbsinc.net>` (any address on
+     the verified domain)
+4. **Run the migration**: in **SQL Editor**, run
+   `supabase/migrations/20261110000005_invoice_emails.sql` (the sent-email log).
+5. **Deploy the function**: **Edge Functions → Deploy a new function → Via
+   Editor**, name it exactly `send-invoice`, replace the code with
+   `supabase/functions/send-invoice/index.ts`, and deploy. (CLI alternative:
+   `supabase functions deploy send-invoice`.)
+
+Set your business **Email** in Settings so customers' replies reach you.
+
 ## Development
 
 ```bash
@@ -120,6 +147,7 @@ tests, builds and deploys to GitHub Pages.
 | `clients` | Customers |
 | `invoices` | Every invoice (`items` as JSON, stored `total`, `share_token`, `recurring_id`) |
 | `recurring_invoices` | Schedules: frequency, anchor date, terms, end condition, invoice content |
+| `invoice_emails` | Log of invoices emailed from the app: to, cc, subject, who sent it |
 
 All tables have row-level security limiting each signed-in user to their own
 rows. Customers referenced by invoices or schedules can't be deleted.

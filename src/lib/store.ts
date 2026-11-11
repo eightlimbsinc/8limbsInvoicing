@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { addDays, invoiceTotals, nextIssueDate, todayISO } from './calc'
 import { clientFromRow, invoiceFromRow, recurringFromRow, settingsFromRow, toRow } from './db'
+import { callFunction } from './functions'
 import { supabase } from './supabase'
 import type { BillingContent, Client, Invoice, InvoiceStatus, LineItem, Recurring, RecurringStatus, Settings } from './types'
 
@@ -22,6 +23,15 @@ export const DEFAULT_SETTINGS: Settings = {
   paymentLink: '',
   defaultNotes: '',
   timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Toronto',
+}
+
+/** What the customer receives; `link` is the invoice's client link. */
+export interface InvoiceEmail {
+  to: string
+  cc: string
+  subject: string
+  message: string
+  link: string
 }
 
 /** An invoice being edited: new ones have no id/number until the database assigns them. */
@@ -49,6 +59,8 @@ interface State {
   deleteClient: (id: string) => Promise<void>
   saveInvoice: (draft: InvoiceDraft) => Promise<Invoice>
   setInvoiceStatus: (id: string, status: InvoiceStatus) => Promise<void>
+  /** Emails the invoice to the customer (a draft becomes sent) and refreshes it. */
+  emailInvoice: (id: string, email: InvoiceEmail) => Promise<void>
   deleteInvoice: (id: string) => Promise<void>
   saveRecurring: (draft: RecurringDraft, scheduleChanged: boolean) => Promise<Recurring>
   setRecurringStatus: (id: string, status: RecurringStatus) => Promise<void>
@@ -188,6 +200,12 @@ export const useInvoicing = create<State>()((set, get) => ({
       paidAt: status === 'paid' ? (inv.paidAt ?? now) : null,
     }
     const saved = invoiceFromRow(check(await supabase.from('invoices').update(toRow(patch)).eq('id', id).select().single())!)
+    set((s) => ({ invoices: replace(s.invoices, saved) }))
+  },
+
+  emailInvoice: async (id, email) => {
+    await callFunction('send-invoice', { invoice_id: id, ...email })
+    const saved = invoiceFromRow(check(await supabase.from('invoices').select().eq('id', id).single())!)
     set((s) => ({ invoices: replace(s.invoices, saved) }))
   },
 
