@@ -18,7 +18,8 @@ export function PublicInvoice({ token }: { token: string }) {
   }, [token])
 
   useEffect(() => {
-    if (data) document.title = `Invoice ${data.invoice.number}${data.business.businessName ? ` · ${data.business.businessName}` : ''}`
+    // The browser names a saved PDF after the page title: "INV-000160.pdf".
+    if (data) document.title = data.invoice.number
   }, [data])
 
   if (data === undefined) return <p className="p-10 text-center text-slate-500">Loading invoice…</p>

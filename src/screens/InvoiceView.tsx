@@ -25,6 +25,7 @@ export function InvoiceView({ id }: { id: string }) {
   const [emailing, setEmailing] = useState(false)
   const [notice, setNotice] = useState('')
   const emails = useEmailHistory(id, notice)
+  useDocumentTitle(invoice?.number)
 
   if (!invoice) return <EmptyState title="Invoice not found" />
 
@@ -191,6 +192,18 @@ export function InvoiceView({ id }: { id: string }) {
       </div>
     </>
   )
+}
+
+/** The browser names a saved PDF after the page title, so this makes it "INV-000160.pdf". */
+function useDocumentTitle(title: string | undefined) {
+  useEffect(() => {
+    if (!title) return
+    const previous = document.title
+    document.title = title
+    return () => {
+      document.title = previous
+    }
+  }, [title])
 }
 
 interface SentEmail {
