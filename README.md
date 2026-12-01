@@ -27,6 +27,11 @@ button and PDF download. Data lives in a Supabase (Postgres) database.
   "View & pay invoice" button. Replies go to the business email in Settings;
   a draft becomes Sent; each invoice lists the emails sent. Needs the
   **Emailing invoices** setup below.
+- **Slack notifications** — every new invoice (created in the app or by a
+  recurring schedule) is sent automatically as a PDF to a Slack DM, with the
+  customer, amount, due date and a link back to the app. Choose "recurring
+  only" or turn it off in Settings → Slack; "Send to Slack" on an invoice
+  resends it. Needs the **Slack notifications** setup below.
 - **Terms & notes template** — one paragraph per line, `**bold**`, and
   placeholders: `{invoice_number}` `{due_date}` `{issue_date}` `{amount_due}`
   `{client_name}` `{terms}` (e.g. "Net 30") `{terms_days}`.
@@ -124,6 +129,45 @@ emails a month) from your own domain. One-time setup:
 
 Set your business **Email** in Settings so customers' replies reach you.
 
+## Slack notifications
+
+New invoices are sent as `INV-000161.pdf` to a Slack DM by the `notify-slack`
+Edge Function, which a database trigger calls the moment an invoice is
+created. One-time setup:
+
+1. **Create the Slack app**: [api.slack.com/apps](https://api.slack.com/apps)
+   → **Create New App → From scratch**, name it e.g. *Invoicing*, pick your
+   workspace. Under **OAuth & Permissions → Bot Token Scopes** add
+   `chat:write`, `files:write`, `im:write`, `users:read`, `users:read.email`.
+   Click **Install to Workspace** and copy the **Bot User OAuth Token**
+   (`xoxb-…`).
+2. **Make a shared secret**: any long random string, e.g. from a password
+   generator. It proves to the function that a call came from your database.
+3. In Supabase **Edge Functions → Secrets**, add:
+   - `SLACK_BOT_TOKEN` = the `xoxb-…` token
+   - `NOTIFY_SECRET` = the shared secret
+   - `APP_URL` = `https://eightlimbsinc.github.io/8limbsInvoicing/` (optional:
+     adds an "Open in Invoicing" link to each message)
+4. **Deploy the function**: **Edge Functions → Deploy a new function → Via
+   Editor**, name it exactly `notify-slack`, and add both files from
+   `supabase/functions/notify-slack/` (`index.ts` and `pdf.ts`). In the
+   function's settings turn **Verify JWT** off: the function checks the
+   shared secret or the user's sign-in itself. (CLI alternative:
+   `supabase functions deploy notify-slack --no-verify-jwt`.)
+5. **SQL Editor**: run
+   `supabase/migrations/20261201000006_slack_notify.sql`, then store the two
+   values the trigger needs (use your project URL and the same shared secret):
+   ```sql
+   select vault.create_secret('https://<project-ref>.supabase.co', 'project_url');
+   select vault.create_secret('<the shared secret>', 'invoice_notify_secret');
+   ```
+6. In the app's **Settings → Slack**, enter the email of the Slack account that
+   should get the DMs, then open any invoice and click **Send to Slack** to test.
+
+Only invoices issued in the last few days are sent, so importing old invoices
+doesn't flood the DM. If Slack is down or misconfigured, invoices are still
+created normally; the error shows in the function's logs.
+
 ## Development
 
 ```bash
@@ -148,6 +192,9 @@ tests, builds and deploys to GitHub Pages.
 | `invoices` | Every invoice (`items` as JSON, stored `total`, `share_token`, `recurring_id`) |
 | `recurring_invoices` | Schedules: frequency, anchor date, terms, end condition, invoice content |
 | `invoice_emails` | Log of invoices emailed from the app: to, cc, subject, who sent it |
+
+`settings.slack_notify` / `slack_dm_email` control the Slack DMs; the
+`invoices_notify_slack` trigger calls the `notify-slack` function via pg_net.
 
 All tables have row-level security limiting each signed-in user to their own
 rows. Customers referenced by invoices or schedules can't be deleted.
