@@ -114,8 +114,8 @@ export function InvoiceView({ id }: { id: string }) {
                   setSlacking(true)
                   setNotice('')
                   try {
-                    await callFunction('notify-slack', { invoice_id: invoice.id })
-                    setNotice(`Sent ${invoice.number}.pdf to Slack (${settings.slackDmEmail}).`)
+                    const res = await callFunction<{ sent_to?: string }>('notify-slack', { invoice_id: invoice.id })
+                    setNotice(`Sent ${invoice.number}.pdf to ${res.sent_to ?? settings.slackDmEmail} on Slack (DM from the Slack app).`)
                   } finally {
                     setSlacking(false)
                   }
