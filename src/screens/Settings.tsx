@@ -6,7 +6,7 @@ import { exportBackup, importBackup, readLocalV1 } from '../lib/backup'
 import { CURRENCIES, errorMessage } from '../lib/format'
 import { useInvoicing } from '../lib/store'
 import { supabase } from '../lib/supabase'
-import type { Settings as SettingsT } from '../lib/types'
+import type { Settings as SettingsT, SlackNotify } from '../lib/types'
 
 const MAX_LOGO_PX = 400
 
@@ -216,6 +216,25 @@ export function Settings() {
             )}
           </div>
         </section>
+
+        {form.slackNotify !== undefined && (
+          <section className="panel p-4 sm:p-5">
+            <h2 className="text-base font-semibold m-0 mb-1">Slack</h2>
+            <p className="text-sm text-slate-500 m-0 mb-4">New invoices are sent automatically as a PDF to this Slack DM. Needs the one-time Slack setup in the README.</p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <Field label="Send new invoices to Slack" htmlFor="slack-notify">
+                <select id="slack-notify" className="input" value={form.slackNotify} onChange={(e) => set('slackNotify', e.target.value as SlackNotify)}>
+                  <option value="all">Every new invoice (created or recurring)</option>
+                  <option value="recurring">Recurring invoices only</option>
+                  <option value="off">Off</option>
+                </select>
+              </Field>
+              <Field label="DM to (Slack account email)">
+                <input className="input" type="email" placeholder="you@8limbsinc.net" value={form.slackDmEmail ?? ''} onChange={text('slackDmEmail')} />
+              </Field>
+            </div>
+          </section>
+        )}
 
         <section className="panel p-4 sm:p-5">
           <h2 className="text-base font-semibold m-0 mb-1">Data</h2>

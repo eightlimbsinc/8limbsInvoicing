@@ -4,6 +4,7 @@ import { InvoiceDocument } from '../components/InvoiceDocument'
 import { Button, EmptyState, ErrorBanner, PageHeader, StatusBadge } from '../components/ui'
 import { displayStatus, todayISO } from '../lib/calc'
 import { errorMessage, shareUrl } from '../lib/format'
+import { callFunction } from '../lib/functions'
 import { invoiceTitle } from '../lib/db'
 import { navigate } from '../lib/router'
 import { useInvoicing } from '../lib/store'
@@ -24,6 +25,7 @@ export function InvoiceView({ id }: { id: string }) {
   const [copied, setCopied] = useState(false)
   const [emailing, setEmailing] = useState(false)
   const [notice, setNotice] = useState('')
+  const [slacking, setSlacking] = useState(false)
   const emails = useEmailHistory(id, notice)
   useDocumentTitle(invoice?.number)
 
@@ -105,6 +107,23 @@ export function InvoiceView({ id }: { id: string }) {
             {invoice.status === 'void' && <Button onClick={setStatus('draft')}>Restore as draft</Button>}
             {shared && <Button onClick={copyLink}>{copied ? 'Link copied ✓' : 'Copy client link'}</Button>}
             {invoice.status !== 'void' && <Button onClick={() => setEmailing(true)}>Email invoice</Button>}
+            {settings.slackDmEmail && (
+              <Button
+                disabled={slacking}
+                onClick={run(async () => {
+                  setSlacking(true)
+                  setNotice('')
+                  try {
+                    await callFunction('notify-slack', { invoice_id: invoice.id })
+                    setNotice(`Sent ${invoice.number}.pdf to Slack (${settings.slackDmEmail}).`)
+                  } finally {
+                    setSlacking(false)
+                  }
+                })}
+              >
+                {slacking ? 'Sending…' : 'Send to Slack'}
+              </Button>
+            )}
             <Button onClick={() => window.print()}>Download PDF</Button>
             {invoice.status !== 'void' && <Button onClick={() => navigate(`/invoices/${invoice.id}/edit`)}>Edit</Button>}
             <Button onClick={duplicate}>Duplicate</Button>

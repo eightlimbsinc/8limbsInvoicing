@@ -86,7 +86,13 @@ export interface Settings {
   paymentLink: string
   defaultNotes: string
   timezone: string
+  /** Which new invoices are DM'd to Slack as a PDF. Absent until the Slack migration has run. */
+  slackNotify?: SlackNotify
+  /** Email of the Slack user who gets the DM. */
+  slackDmEmail?: string
 }
+
+export type SlackNotify = 'off' | 'recurring' | 'all'
 
 /** Business details shown on an invoice (the subset a client-facing link may see). */
 export type BusinessInfo = Pick<Settings, 'businessName' | 'email' | 'phone' | 'address' | 'website' | 'logo'>
