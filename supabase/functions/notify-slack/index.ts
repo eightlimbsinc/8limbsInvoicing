@@ -51,14 +51,16 @@ const SLACK_ERRORS: Record<string, string> = {
   missing_scope: 'the Slack app is missing a permission — see the README (Slack notifications)',
 }
 
-async function slack(token: string, method: string, body: Record<string, unknown>, form = false) {
+/**
+ * Calls a Slack Web API method. Arguments go form-encoded (objects as JSON
+ * strings), the way Slack's own SDKs send them: some methods, notably
+ * files.completeUploadExternal, don't read every argument from a JSON body.
+ */
+async function slack(token: string, method: string, args: Record<string, unknown>) {
   const res = await fetch(`https://slack.com/api/${method}`, {
     method: 'POST',
-    headers: {
-      Authorization: `Bearer ${token}`,
-      'Content-Type': form ? 'application/x-www-form-urlencoded' : 'application/json; charset=utf-8',
-    },
-    body: form ? new URLSearchParams(Object.entries(body).map(([k, v]) => [k, String(v)])) : JSON.stringify(body),
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams(Object.entries(args).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)])),
   })
   const data = await res.json().catch(() => ({ ok: false, error: `http_${res.status}` }))
   if (!data.ok) {
@@ -112,9 +114,9 @@ Deno.serve(async (req) => {
     const filename = `${invoice.number}.pdf`
 
     // Find the person, open the DM, upload the PDF into it.
-    const { user } = await slack(token, 'users.lookupByEmail', { email }, true)
+    const { user } = await slack(token, 'users.lookupByEmail', { email })
     const { channel } = await slack(token, 'conversations.open', { users: user.id })
-    const upload = await slack(token, 'files.getUploadURLExternal', { filename, length: pdf.length }, true)
+    const upload = await slack(token, 'files.getUploadURLExternal', { filename, length: String(pdf.length) })
     const put = await fetch(upload.upload_url, { method: 'POST', body: pdf })
     if (!put.ok) throw new HttpError(502, `Slack file upload failed (${put.status})`)
 
@@ -136,7 +138,9 @@ Deno.serve(async (req) => {
       initial_comment: comment,
     })
 
-    return json({ ok: true })
+    // Who it went to, so the app can show it ("Sent to Raffy …").
+    const sentTo = String(user.profile?.real_name || user.real_name || user.name || email)
+    return json({ ok: true, sent_to: sentTo, channel: channel.id })
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500
     const message = e instanceof Error ? e.message : String(e)
